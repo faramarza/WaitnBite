@@ -8,14 +8,20 @@ import { ModalHeader } from '../../src/components/ModalHeader';
 import { ProLockCard } from '../../src/components/ProLock';
 import { Screen } from '../../src/components/Screen';
 import { AppText, Button, Card, Chip, Divider, Row } from '../../src/components/ui';
-import { mealVerdictCopy } from '../../src/domain/copy';
+import { describeDeficitDays, mealVerdictCopy, progressCostCopy } from '../../src/domain/copy';
 import { describeDayDelta, formatLongDateWithYear } from '../../src/domain/date';
 import { mealKcalRange } from '../../src/domain/types';
-import { formatKcal } from '../../src/domain/units';
+import { formatKcal, formatSmallWeight, formatWeight } from '../../src/domain/units';
 import { maybeNotifyDrift, maybeNotifyNearBudget } from '../../src/features/notificationPlanner';
 import { eatCandidate, setCandidate } from '../../src/state/actions';
 import { useIsPro } from '../../src/state/entitlements';
-import { useCandidate, useDailyTarget, useMealImpact } from '../../src/state/hooks';
+import {
+  useCandidate,
+  useDailyTarget,
+  useMealImpact,
+  useProfile,
+  useProgressCost,
+} from '../../src/state/hooks';
 import { useTheme } from '../../src/theme';
 import { toneColor, toneSoftColor } from '../../src/theme/tokens';
 
@@ -34,6 +40,8 @@ export default function Verdict() {
   const target = useDailyTarget();
   const impact = useMealImpact(candidate);
   const isPro = useIsPro();
+  const profile = useProfile();
+  const cost = useProgressCost(impact?.overBy ?? 0);
 
   if (!candidate || !impact) {
     return (
@@ -50,6 +58,16 @@ export default function Verdict() {
   const accent = toneColor(theme.colors, copy.tone);
   const range = mealKcalRange(candidate);
   const hasRange = range.high - range.low > 30;
+
+  const unit = profile?.weightUnit ?? 'lb';
+  const costCopy =
+    cost && profile
+      ? progressCostCopy(
+          cost,
+          formatSmallWeight(cost.lb, unit),
+          formatWeight(profile.goalWeightLb, unit, 0),
+        )
+      : null;
 
   const beforeDay = impact.before.goalDay;
   const afterDay = impact.after.goalDay;
@@ -92,8 +110,33 @@ export default function Verdict() {
           <AppText variant="headline" style={{ marginTop: theme.spacing.sm, color: accent }}>
             {copy.headline}
           </AppText>
+
+          {/* Pounds, above the fold. "486 calories" is abstract; "0.14 lb of
+              progress" is the number that actually informs the decision. */}
+          {cost ? (
+            <Row
+              gap={theme.spacing.sm}
+              style={{
+                marginTop: theme.spacing.md,
+                paddingTop: theme.spacing.sm,
+                borderTopWidth: 1,
+                borderTopColor: `${accent}55`,
+              }}
+            >
+              <AppText variant="title" numeric style={{ color: accent }}>
+                ≈ {formatSmallWeight(cost.lb, unit)}
+              </AppText>
+              <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
+                of progress —{' '}
+                {cost.deficitDays === null
+                  ? 'the loss you planned for today'
+                  : describeDeficitDays(cost.deficitDays)}
+              </AppText>
+            </Row>
+          ) : null}
+
           {copy.detail ? (
-            <AppText variant="callout" tone="secondary" style={{ marginTop: theme.spacing.xs }}>
+            <AppText variant="callout" tone="secondary" style={{ marginTop: theme.spacing.sm }}>
               {copy.detail}
             </AppText>
           ) : null}
@@ -177,8 +220,14 @@ export default function Verdict() {
                   ? 'Keep logging and we’ll project a date for you.'
                   : shift === 0
                     ? 'This meal doesn’t move your projected date. Single meals rarely do — patterns do.'
-                    : `About ${describeDayDelta(shift)} ${shift > 0 ? 'later' : 'earlier'}, based on your rolling intake. One meal doesn’t change body weight by a precise amount; this is what it does to the trend.`}
+                    : `About ${describeDayDelta(shift)} ${shift > 0 ? 'later' : 'earlier'}, based on your rolling intake.`}
               </AppText>
+              {/* The distinction that keeps the pounds figure honest. */}
+              {costCopy ? (
+                <AppText variant="caption" tone="tertiary" style={{ marginTop: theme.spacing.xs }}>
+                  {costCopy.detail}
+                </AppText>
+              ) : null}
             </View>
           </Card>
         ) : (

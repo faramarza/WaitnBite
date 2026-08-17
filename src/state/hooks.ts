@@ -9,6 +9,7 @@ import {
   type SimulationProfile,
 } from '../domain/forecast';
 import { consumedOn } from '../domain/intake';
+import { dailyDeficitFor, progressCost, type ProgressCost } from '../domain/progress';
 import type { CandidateMeal, Meal, Profile, WeightEntry } from '../domain/types';
 import { useAppState } from './store';
 import type { AppState } from './types';
@@ -120,6 +121,25 @@ export function useMealImpact(candidate: CandidateMeal | null): MealImpact | nul
       candidate,
     );
   }, [profile, candidate, meals, weights, target, today]);
+}
+
+/**
+ * What an overage costs in pounds of progress.
+ *
+ * Uses the deficit the plan is running *today* (maintenance at current trend
+ * weight minus the daily target), so the pounds figure and the goal-date shift
+ * are always derived from the same arithmetic.
+ */
+export function useProgressCost(overByKcal: number): ProgressCost | null {
+  const profile = useProfile();
+  const forecast = useForecast();
+  const target = useDailyTarget();
+
+  return useMemo(() => {
+    if (!profile || overByKcal <= 0) return null;
+    const weightLb = forecast?.weight.trendWeightLb ?? profile.startWeightLb;
+    return progressCost(overByKcal, dailyDeficitFor(profile, weightLb, target));
+  }, [profile, forecast, target, overByKcal]);
 }
 
 export function useIsOnboarded(): boolean {

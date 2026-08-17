@@ -41,6 +41,15 @@ export function formatWeightDelta(lb: number, unit: WeightUnit, decimals = 1): s
   return `${sign}${Math.abs(value).toFixed(decimals)} ${unit}`;
 }
 
+/**
+ * Small weight amounts — a meal's worth of progress rather than a weigh-in.
+ * Keeps two decimals under a unit so "0.14 lb" doesn't round away to "0.1".
+ */
+export function formatSmallWeight(lb: number, unit: WeightUnit): string {
+  const value = Math.abs(toDisplayWeight(lb, unit));
+  return `${value < 1 ? value.toFixed(2) : value.toFixed(1)} ${unit}`;
+}
+
 export function formatHeight(cm: number, unit: HeightUnit): string {
   if (unit === 'cm') return `${Math.round(cm)} cm`;
   const totalInches = Math.round(cmToIn(cm));

@@ -22,7 +22,7 @@ npm install
 npm start          # then press i / a, or scan the QR code with Expo Go
 npm run web        # runs in a browser
 
-npm test           # domain-logic test suite (57 tests)
+npm test           # domain-logic test suite (69 tests)
 npm run typecheck  # tsc --noEmit
 ```
 
@@ -102,18 +102,27 @@ Then:
 2. **Verdict (Before-I-Eat)** — the meal is **not** logged. Instead:
 
 ```
-This meal            2,201     (likely 1,652–2,861)
+You can eat this, but you’ll finish approximately 486 calories
+above today’s target.
+
+≈ 0.14 lb  of progress — about three-quarters of a day’s deficit
+
+This meal            1,546     (likely 1,160–2,010)
 Already eaten          850
-Today’s total        3,051
+Today’s total        2,396
 Daily target         1,910
-Over target          1,141
+Over target            486
 
 BEFORE THIS MEAL  →  AFTER THIS MEAL
-April 14             April 16
+April 14             April 15
 ```
 
-   with the honest caveat that a single meal doesn't change body weight by a
-   precise amount — this is what it does to the *trend*.
+   Calories are abstract; pounds are not, so the overage is translated into
+   **progress forgone** — `overage ÷ 3,500` — and into the share of today's
+   planned deficit it represents (which is exactly why the date moves one day
+   and not two). The wording is careful: this is loss that doesn't happen, not
+   weight that appears on the scale. A single meal doesn't change body weight
+   by a precise amount; this is what it does to the *trend*.
 
 3. **Three choices**: Eat it anyway · Adjust the meal · Find a lighter option.
 
@@ -122,7 +131,9 @@ April 14             April 16
 Ranked, per-item suggestions ("Skip the french fries −420", "Half the burrito
 −638"), with the smallest single change that closes the gap flagged *enough on
 its own*. A "lighter options" tab offers swaps from the nutrition database. The
-forecast and the over/under number update instantly with every tap.
+forecast, the over/under number and the pounds-of-progress figure all update
+instantly with every tap — watching `0.14 lb` fall to `0.00` is what makes a
+trim feel worth doing.
 
 ### Daily timeline
 
@@ -167,6 +178,13 @@ line, so day-to-day water swings don't move the forecast.
 with and without the candidate meal — and reports the difference in whole days.
 Sub-day precision on a body-weight projection would be theatre.
 
+**Progress cost** (`src/domain/progress.ts`) converts an overage into the unit
+people actually feel: `overage ÷ 3,500` pounds of planned loss not made, plus
+the share of today's deficit that represents. The deficit denominator is
+recomputed from current trend weight — maintenance falls as you get lighter, so
+a fixed number would drift out of date. The copy never presents this as weight
+gained.
+
 Status is derived by comparing the live projection against the plan's promise
 (every day exactly on target): on track (±2 days), slightly off (≤7), or a new
 projection beyond that.
@@ -209,13 +227,13 @@ app/                       expo-router routes
 src/
   domain/                  pure TypeScript, no React, fully unit-tested
     energy · safety · forecast · intake · weightTrend · suggestions
-    budget · copy · date · units · types
+    budget · progress · copy · date · units · types
   services/                every external capability behind an interface
   state/                   store · actions · derived hooks · entitlements
   components/              design-system UI kit
   theme/                   tokens, light/dark palettes
   data/foods.ts            offline food reference (~90 foods)
-__tests__/                 57 domain tests
+__tests__/                 69 domain tests
 ```
 
 The domain layer has no React and no React Native imports, which is why the
@@ -269,7 +287,7 @@ Locks explain what they unlock rather than just blocking.
 npm test
 ```
 
-57 tests over the domain layer — the part that makes claims about people's
+69 tests over the domain layer — the part that makes claims about people's
 bodies:
 
 - Mifflin–St Jeor against a hand-computed case; activity scaling
@@ -284,6 +302,8 @@ bodies:
 - Rolling intake: recency weighting, confidence damping, streaks
 - Meal adjustments: ranking, phrasing, single-change and stacked recommendations
 - Text parsing: quantities, fractions, size words, unit-vs-name disambiguation
+- Progress cost: pounds forgone, share of a day's deficit, deficit recomputed
+  from current weight, and copy that never claims weight was gained
 
 ---
 

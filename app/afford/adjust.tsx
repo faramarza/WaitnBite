@@ -20,11 +20,17 @@ import {
 import { formatLongDateWithYear } from '../../src/domain/date';
 import { applyAdjustment, recommendCombo, suggestAdjustments } from '../../src/domain/suggestions';
 import { itemKcal, type FoodItem } from '../../src/domain/types';
-import { formatKcal, formatKcalSigned } from '../../src/domain/units';
+import { formatKcal, formatKcalSigned, formatSmallWeight } from '../../src/domain/units';
 import { createId } from '../../src/lib/id';
 import { services, type NutritionSearchResult } from '../../src/services';
 import { removeCandidateItem, updateCandidateItem, updateCandidateItems } from '../../src/state/actions';
-import { useCandidate, useDailyTarget, useMealImpact } from '../../src/state/hooks';
+import {
+  useCandidate,
+  useDailyTarget,
+  useMealImpact,
+  useProfile,
+  useProgressCost,
+} from '../../src/state/hooks';
 import { useTheme } from '../../src/theme';
 
 type Mode = 'trim' | 'lighter';
@@ -44,6 +50,8 @@ export default function Adjust() {
   const candidate = useCandidate();
   const target = useDailyTarget();
   const impact = useMealImpact(candidate);
+  const profile = useProfile();
+  const cost = useProgressCost(impact?.overBy ?? 0);
   const [mode, setMode] = useState<Mode>(params.mode === 'lighter' ? 'lighter' : 'trim');
 
   if (!candidate || !impact) {
@@ -94,6 +102,12 @@ export default function Adjust() {
               <AppText variant="title" numeric tone={overBy > 0 ? 'over' : 'good'}>
                 {formatKcal(Math.abs(overBy))}
               </AppText>
+              {/* The pounds figure is what makes a trim feel worth doing. */}
+              {cost ? (
+                <AppText variant="caption" tone="over" numeric>
+                  ≈ {formatSmallWeight(cost.lb, profile?.weightUnit ?? 'lb')} of progress
+                </AppText>
+              ) : null}
             </View>
           </Row>
         </Card>
