@@ -1,0 +1,80 @@
+{
+  "expo": {
+    "name": "Wait 'n Bite",
+    "slug": "wait-n-bite",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "waitnbite",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.waitnbite.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Wait 'n Bite uses the camera so you can photograph a meal and see what it does to your goal before you eat it.",
+        "NSPhotoLibraryUsageDescription": "Wait 'n Bite reads photos you pick so it can estimate what is on the plate.",
+        "NSMicrophoneUsageDescription": "Wait 'n Bite uses the microphone so you can describe a meal out loud instead of typing it."
+      }
+    },
+    "android": {
+      "package": "com.waitnbite.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0E1116",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#0E1116",
+          "dark": { "backgroundColor": "#0B0E13" }
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Wait 'n Bite uses the camera so you can photograph a meal and see what it does to your goal before you eat it."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Wait 'n Bite reads photos you pick so it can estimate what is on the plate."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Wait 'n Bite uses the microphone so you can describe a meal out loud instead of typing it."
+        }
+      ],
+      "expo-notifications",
+      "expo-web-browser"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "waitnbite": {
+        "nutritionApiBaseUrl": null,
+        "visionApiBaseUrl": null,
+        "barcodeApiBaseUrl": null,
+        "analyticsWriteKey": null
+      }
+    }
+  }
+}
