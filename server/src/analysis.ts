@@ -1,5 +1,3 @@
-import type Anthropic from '@anthropic-ai/sdk';
-
 /**
  * What we ask the model for, and how it comes back.
  *
@@ -30,11 +28,27 @@ Do not round to comforting numbers, and do not omit an item because it is small.
  * we hand it to the app. That's the right posture for a server anyway: never
  * forward a model's output to a client without checking its shape.
  */
-export const MEAL_SCHEMA: Anthropic.Tool = {
+/**
+ * A tool definition, typed structurally rather than importing the SDK's type.
+ * Keeping this module free of external imports is what lets the app's test
+ * suite verify the response contract against the real worker code.
+ */
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  input_schema: {
+    type: 'object';
+    properties: Record<string, unknown>;
+    required: string[];
+    additionalProperties: false;
+  };
+}
+
+export const MEAL_SCHEMA: ToolDefinition = {
   name: 'report_meal',
   description: 'Report the foods identified in the photograph with calorie estimates.',
   input_schema: {
-    type: 'object',
+    type: 'object' as const,
     properties: {
       label: {
         type: 'string',

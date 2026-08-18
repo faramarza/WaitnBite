@@ -22,7 +22,7 @@ npm install
 npm start          # then press i / a, or scan the QR code with Expo Go
 npm run web        # runs in a browser
 
-npm test           # test suite (125 tests)
+npm test           # test suite (136 tests)
 npm run typecheck  # tsc --noEmit
 ```
 
@@ -235,7 +235,7 @@ src/
   data/foods.ts            offline food reference (~90 foods)
 supabase/schema.sql        tables, RLS policies, scan-quota function
 server/                    vision proxy (Cloudflare Worker) — the only server
-__tests__/                 125 tests
+__tests__/                 136 tests
 ```
 
 The domain layer has no React and no React Native imports, which is why the
@@ -287,24 +287,88 @@ scanning. A model API key shipped inside the app can be extracted from the
 bundle and spent by someone else; there is no client-side fix. See
 `server/README.md`.
 
+### Every key, and where it goes
+
+**Nothing below is required to run the app.** With zero keys you get manual
+logging, the full forecasting engine, weight tracking, barcode scanning, and a
+deterministic demo stand-in for photo analysis.
+
+| Key | Where it lives | Secret? | Needed for |
+|---|---|---|---|
+| `ANTHROPIC_API_KEY` | Worker secret (`wrangler secret put`) | **Yes — never in the app** | Real AI photo analysis |
+| `SUPABASE_SERVICE_KEY` | Worker secret | **Yes — never in the app** | Proxy verifying callers + quota |
+| `supabaseUrl` | `app.json → extra.waitnbite` | No | Accounts, backup, sync |
+| `supabaseAnonKey` | `app.json → extra.waitnbite` | No — designed to ship | Accounts, backup, sync |
+| `visionApiBaseUrl` | `app.json → extra.waitnbite` | No | Pointing the app at your worker |
+| `revenueCatIosKey` / `revenueCatAndroidKey` | `app.json → extra.waitnbite` | No — public SDK keys | Real subscriptions |
+| `nutritionApiBaseUrl` / `nutritionApiKey` | `app.json` / worker | Key: yes | Only if replacing the bundled food table |
+| `analyticsEndpoint` / `analyticsWriteKey` | `app.json → extra.waitnbite` | No | Product analytics |
+| *(none)* | — | — | Barcode scanning — Open Food Facts is public and keyless |
+
+Two keys are genuinely secret, and both live only on the worker. Everything in
+`app.json` is compiled into the bundle and must be assumed public — the Supabase
+anon key and the RevenueCat SDK keys are designed for that; a model API key is
+not, which is the entire reason `server/` exists.
+
+Sign in with Apple and Google need **no keys in the app**: their client IDs and
+secrets are configured in the Supabase dashboard, and the app only ever handles
+the resulting session token.
+
 ### Setup
 
 ```bash
 # 1. Accounts + sync
-#    Create a Supabase project, run supabase/schema.sql, then set:
-#      supabaseUrl, supabaseAnonKey
+#    Create a Supabase project, run supabase/schema.sql in the SQL editor, then
+#    set supabaseUrl + supabaseAnonKey in app.json.
 
 # 2. Subscriptions
-#    Create a RevenueCat project with a "pro" entitlement, then set:
-#      revenueCatIosKey, revenueCatAndroidKey
+#    Create a RevenueCat project with an entitlement identified as "pro",
+#    then set revenueCatIosKey / revenueCatAndroidKey.
 
 # 3. AI photo analysis
 cd server && npm install
-npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put ANTHROPIC_API_KEY      # the key the app must never see
 npx wrangler secret put SUPABASE_SERVICE_KEY
+# set SUPABASE_URL in wrangler.toml, then:
 npx wrangler deploy
-#    then set: visionApiBaseUrl
+#    finally set visionApiBaseUrl in app.json to the deployed URL.
 ```
+
+### Where data actually lives
+
+There are four stores, and only one of them is a database:
+
+| Store | What's in it | When it's used |
+|---|---|---|
+| **AsyncStorage** (on device) | `wnb.state.v1` — profile, plan, every meal, every weigh-in, settings, usage counters. Plus `wnb.auth.user` (device identity) and `wnb.subscription.status` (local billing fallback). | **Always.** This is the working copy. |
+| **Postgres** (Supabase) | `meals`, `weight_entries`, `profiles`, `scan_usage` | Only when signed in |
+| **Bundled JS** | `src/data/foods.ts` — ~87 foods, compiled into the app | Always, for search and text parsing |
+| **Open Food Facts** | Packaged-food lookups by barcode | On each barcode scan |
+
+**The app never queries Postgres to render a screen.** Every read the UI makes
+goes to in-memory state hydrated from AsyncStorage, which is why the whole
+product works on a plane. The database is a replica the sync service reconciles
+with in the background:
+
+```
+pull   select * from meals where user_id = auth.uid() and updated_at > <cursor>
+merge  last-write-wins in src/domain/merge.ts (pure, tested)
+push   upsert the rows whose local copy is newer
+```
+
+Four SQL statements total, all through PostgREST via `@supabase/supabase-js`.
+No ORM, no migrations framework — `supabase/schema.sql` is the whole schema.
+
+The one server-side write the app can't do itself is the scan counter:
+`consume_ai_scan(p_limit)` is a security-definer function the worker calls, so
+the free quota is decided in Postgres rather than on a device that could reset
+it. Users can read their own count and nothing else.
+
+> **Known limitation.** `updated_at` is stamped by the device's clock. A phone
+> with a badly wrong clock can write a future timestamp that wins every merge
+> and skips past the pull cursor. Server-authoritative timestamps or a Lamport
+> clock would fix it; last-write-wins with client clocks is the accepted
+> trade-off for a single-user-per-account app.
 
 > **A trap worth knowing.** Do not leave a config key as `null` and assume the
 > code sees `null` — Expo serialises it into the bundle as `{}`, which is
@@ -383,8 +447,8 @@ Locks explain what they unlock rather than just blocking.
 npm test
 ```
 
-125 tests over the domain layer, the config reader and the malformed-input
-paths — the parts that make claims about people's bodies, the part that decides
+136 tests over the domain layer, the config reader, the malformed-input paths
+and the worker↔app contract — the parts that make claims about people's bodies, the part that decides
 which backends are live, and the parts fed by data we don't control:
 
 - Mifflin–St Jeor against a hand-computed case; activity scaling
@@ -410,6 +474,9 @@ which backends are live, and the parts fed by data we don't control:
   null entries, and pre-sync records with no timestamps
 - Malformed input: day keys that would render as "undefined NaN", meal items
   that aren't an array
+- Vision contract: the worker's real payload contains every field the app
+  reads, with ranges repaired and non-numeric calories coerced — the one
+  boundary TypeScript can't police, since the two sides are separate projects
 
 ---
 

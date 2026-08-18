@@ -118,6 +118,18 @@ create policy "read own usage" on public.scan_usage
  *
  * The upsert is a single statement so two requests racing can't both slip past
  * the limit.
+ *
+ * The counter always increments, capped one past the limit. An earlier version
+ * clamped it *at* the limit and then asked `scans <= p_limit`, which is true
+ * forever once pinned — every free user got unlimited scans from the sixth one
+ * onward. Trace it with p_limit = 5:
+ *
+ *   call 1 → scans 1 → 1 <= 5 → allowed
+ *   call 5 → scans 5 → 5 <= 5 → allowed
+ *   call 6 → scans 6 → 6 <= 5 → DENIED
+ *   call 7 → scans 6 (capped) → DENIED, and the counter stops growing
+ *
+ * `used` is reported clamped to the limit so the app never says "8 of 5 used".
  */
 create or replace function public.consume_ai_scan(p_limit integer)
 returns table (allowed boolean, used integer, "limit" integer)
@@ -132,15 +144,11 @@ begin
   insert into public.scan_usage (user_id, period_key, scans, updated_at)
   values (auth.uid(), v_period, 1, now())
   on conflict (user_id, period_key) do update
-    set scans = case
-                  when public.scan_usage.scans < p_limit
-                  then public.scan_usage.scans + 1
-                  else public.scan_usage.scans
-                end,
+    set scans = least(public.scan_usage.scans + 1, p_limit + 1),
         updated_at = now()
   returning scans into v_used;
 
-  return query select v_used <= p_limit, v_used, p_limit;
+  return query select v_used <= p_limit, least(v_used, p_limit), p_limit;
 end;
 $$;
 
