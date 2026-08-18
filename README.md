@@ -22,7 +22,7 @@ npm install
 npm start          # then press i / a, or scan the QR code with Expo Go
 npm run web        # runs in a browser
 
-npm test           # domain-logic test suite (91 tests)
+npm test           # test suite (125 tests)
 npm run typecheck  # tsc --noEmit
 ```
 
@@ -235,7 +235,7 @@ src/
   data/foods.ts            offline food reference (~90 foods)
 supabase/schema.sql        tables, RLS policies, scan-quota function
 server/                    vision proxy (Cloudflare Worker) — the only server
-__tests__/                 91 tests
+__tests__/                 125 tests
 ```
 
 The domain layer has no React and no React Native imports, which is why the
@@ -311,6 +311,24 @@ npx wrangler deploy
 > truthy. `src/services/config.ts` treats only non-empty strings as configured,
 > for exactly this reason; there's a regression test pinning it.
 
+### Untrusted input
+
+Three sources feed the app data it doesn't control: persisted storage, synced
+rows, and the config block. All three are treated as untrusted:
+
+- **Storage** — `store.hydrate()` cannot throw. Unparseable JSON, a collection
+  that isn't an array, or null entries all degrade to empty rather than
+  bricking the boot. Records written before sync existed are stamped from
+  `loggedAt`, not from "now".
+- **Synced rows** — validated on the way in; a row whose `items` isn't an array
+  becomes an empty meal instead of crashing every screen that totals a day.
+- **Day keys** — validated before formatting, so a malformed one renders as
+  `—` rather than the literal `undefined NaN`.
+
+Boot is failure-tolerant end to end: auth, billing and sync are each attempted
+independently and a failure is logged, never thrown. The local app works with
+all three down.
+
 ### Accounts are optional on purpose
 
 Signing in is never forced at onboarding. The app works forever without an
@@ -365,8 +383,9 @@ Locks explain what they unlock rather than just blocking.
 npm test
 ```
 
-91 tests over the domain layer and the config reader — the parts that make
-claims about people's bodies, and the part that decides which backends are live:
+125 tests over the domain layer, the config reader and the malformed-input
+paths — the parts that make claims about people's bodies, the part that decides
+which backends are live, and the parts fed by data we don't control:
 
 - Mifflin–St Jeor against a hand-computed case; activity scaling
 - Safety rails: aggressive timelines are refused, floors respected, deficits
@@ -385,6 +404,12 @@ claims about people's bodies, and the part that decides which backends are live:
 - Sync merge: last-write-wins, tie-breaking toward remote so devices converge,
   deletes that survive a stale remote copy, idempotency, tombstone retention
 - Config reading: the `null`-becomes-`{}` trap that crashed the app on boot
+- Chart geometry: a projection with no weigh-ins (the guard that checked the
+  wrong array), zero-span scales, points staying inside the canvas
+- Boot resilience: hydrating from unparseable JSON, wrong-typed collections,
+  null entries, and pre-sync records with no timestamps
+- Malformed input: day keys that would render as "undefined NaN", meal items
+  that aren't an array
 
 ---
 

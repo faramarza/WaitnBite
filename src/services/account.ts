@@ -31,8 +31,18 @@ export class LocalAuthService implements AuthService {
   }
 
   async currentUser(): Promise<AuthUser | null> {
+    // Persisted JSON is untrusted input: a partial write or an older app
+    // version can leave something unparseable here, and throwing would take the
+    // whole boot sequence down. Treat anything unreadable as "no user".
     const raw = await AsyncStorage.getItem(AUTH_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as Partial<AuthUser> | null;
+      if (!parsed || typeof parsed.id !== 'string') return null;
+      return { ...parsed, id: parsed.id, isAnonymous: parsed.isAnonymous !== false };
+    } catch {
+      return null;
+    }
   }
 
   async signInAnonymously(): Promise<AuthUser> {
@@ -75,7 +85,12 @@ export class LocalSubscriptionService implements SubscriptionService {
     const raw = await AsyncStorage.getItem(SUBSCRIPTION_KEY);
     if (!raw) return { entitlement: 'free' };
     try {
-      return JSON.parse(raw) as SubscriptionStatus;
+      const parsed = JSON.parse(raw) as Partial<SubscriptionStatus> | null;
+      // Only ever grant Pro on an explicit, well-formed value — never by
+      // coercing whatever happens to be in storage.
+      return parsed?.entitlement === 'pro'
+        ? { ...parsed, entitlement: 'pro' }
+        : { entitlement: 'free' };
     } catch {
       return { entitlement: 'free' };
     }

@@ -48,13 +48,22 @@ export default function Describe() {
       return;
     }
 
-    await recorder.prepareToRecordAsync();
-    recorder.record();
+    try {
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+    } catch {
+      Alert.alert('Microphone unavailable', 'Something else may be using it. You can type instead.');
+    }
   };
 
   const stopRecording = async () => {
-    await recorder.stop();
-    const uri = recorder.uri;
+    let uri: string | null = null;
+    try {
+      await recorder.stop();
+      uri = recorder.uri;
+    } catch {
+      // Nothing was captured; the typed field is still there.
+    }
     if (!uri) return;
 
     setTranscribing(true);

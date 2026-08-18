@@ -34,12 +34,30 @@ export async function syncNow(options?: { force?: boolean }): Promise<SyncOutcom
   }
 
   const sync = services().sync;
-  if (!(await sync.isAvailable())) {
-    return { ok: false, pulled: 0, pushed: 0, error: 'Not signed in' };
+
+  // Availability hits the network, so it can reject. Sync is best-effort: an
+  // unreachable backend must never surface as an unhandled rejection.
+  try {
+    if (!(await sync.isAvailable())) {
+      return { ok: false, pulled: 0, pushed: 0, error: 'Not signed in' };
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      pulled: 0,
+      pushed: 0,
+      error: error instanceof Error ? error.message : 'Sync unavailable',
+    };
   }
 
   inFlight = sync
     .sync()
+    .catch((error: unknown) => ({
+      ok: false as const,
+      pulled: 0,
+      pushed: 0,
+      error: error instanceof Error ? error.message : 'Sync failed',
+    }))
     .finally(() => {
       inFlight = null;
       lastRunAt = Date.now();

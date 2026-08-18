@@ -14,16 +14,26 @@ import type { NotificationService, ScheduledNotification } from './types';
  * (or APNs/FCM directly) and have the server send the same payload shapes.
  */
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-    // Deprecated alias kept for older OS versions still reading it.
-    shouldShowAlert: true,
-  }),
-});
+// Registering the handler is a module-level side effect, so it runs the moment
+// anything imports this file — including on web and under test, where the
+// native module may be absent. A throw here would take down app startup before
+// any screen rendered, so it fails quietly instead.
+if (Platform.OS !== 'web') {
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+        // Deprecated alias kept for older OS versions still reading it.
+        shouldShowAlert: true,
+      }),
+    });
+  } catch (error) {
+    if (__DEV__) console.warn('[notifications] handler unavailable', error);
+  }
+}
 
 /** Stable ids let us replace a scheduled nudge instead of stacking duplicates. */
 const IDENTIFIER_PREFIX = 'wnb:';

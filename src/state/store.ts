@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 
 import { purgeTombstones } from '../domain/merge';
+import type { Meal, WeightEntry } from '../domain/types';
 import { INITIAL_STATE, type AppState } from './types';
 
 /**
@@ -23,6 +24,15 @@ const PERSIST_DEBOUNCE_MS = 300;
 const SCHEMA_VERSION = 2;
 
 /**
+ * Anything read back off disk is untrusted: a partial write, a downgrade, or a
+ * hand-edited debug build can leave a field the wrong shape entirely. Losing
+ * one malformed collection beats failing to boot.
+ */
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+/**
  * Forward-migrates whatever is on disk.
  *
  * Records written before sync existed have no `updatedAt`. Stamping them from
@@ -31,23 +41,28 @@ const SCHEMA_VERSION = 2;
  * make a first sync push the entire history as fresh edits.
  */
 function migrate(restored: Partial<PersistedState>): Partial<PersistedState> {
+  const meals = asArray<Meal>(restored.meals);
+  const weights = asArray<WeightEntry>(restored.weights);
+
   if (restored.schemaVersion === SCHEMA_VERSION) {
-    return {
-      ...restored,
-      meals: purgeTombstones(restored.meals ?? []),
-      weights: purgeTombstones(restored.weights ?? []),
-    };
+    return { ...restored, meals: purgeTombstones(meals), weights: purgeTombstones(weights) };
   }
 
   const stamp = <T extends { loggedAt?: string; updatedAt?: string }>(record: T): T =>
-    record.updatedAt ? record : { ...record, updatedAt: record.loggedAt ?? new Date(0).toISOString() };
+    record?.updatedAt
+      ? record
+      : { ...record, updatedAt: record?.loggedAt ?? new Date(0).toISOString() };
 
   return {
     ...restored,
     schemaVersion: SCHEMA_VERSION,
-    meals: purgeTombstones((restored.meals ?? []).map(stamp)),
-    weights: purgeTombstones((restored.weights ?? []).map(stamp)),
+    meals: purgeTombstones(meals.filter(isRecord).map(stamp)),
+    weights: purgeTombstones(weights.filter(isRecord).map(stamp)),
   };
+}
+
+function isRecord(value: unknown): boolean {
+  return Boolean(value) && typeof value === 'object';
 }
 
 type Listener = () => void;
@@ -105,7 +120,15 @@ class Store {
       if (__DEV__) console.warn('[store] hydrate failed', error);
     }
 
-    const migrated = migrate(restored);
+    // A migration that throws would leave the app stuck on the splash screen
+    // forever, which is worse than starting empty.
+    let migrated: Partial<PersistedState>;
+    try {
+      migrated = migrate(restored);
+    } catch (error) {
+      if (__DEV__) console.warn('[store] migration failed, starting fresh', error);
+      migrated = {};
+    }
 
     this.set(
       (state) => ({

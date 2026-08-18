@@ -109,13 +109,27 @@ export const MEAL_SLOTS: { key: MealSlot; label: string; icon: string }[] = [
   { key: 'dinner', label: 'Dinner', icon: 'moon-outline' },
 ];
 
+/**
+ * Items can arrive from persisted storage or a synced row, so this never
+ * assumes the collection is well-formed — one malformed record must not take
+ * down every screen that totals a day.
+ */
+export function itemsOf(meal: { items?: unknown }): FoodItem[] {
+  return Array.isArray(meal?.items) ? (meal.items as FoodItem[]) : [];
+}
+
 export function mealKcal(meal: { items: FoodItem[] }): number {
-  return meal.items.reduce((sum, item) => sum + item.kcal * item.quantity, 0);
+  return itemsOf(meal).reduce((sum, item) => {
+    const kcal = Number(item?.kcal);
+    const quantity = Number(item?.quantity);
+    if (!Number.isFinite(kcal) || !Number.isFinite(quantity)) return sum;
+    return sum + kcal * quantity;
+  }, 0);
 }
 
 /** Low/high band for a meal, falling back to a ±0 band for exact entries. */
 export function mealKcalRange(meal: { items: FoodItem[] }): { low: number; high: number } {
-  return meal.items.reduce(
+  return itemsOf(meal).reduce(
     (acc, item) => ({
       low: acc.low + (item.kcalLow ?? item.kcal) * item.quantity,
       high: acc.high + (item.kcalHigh ?? item.kcal) * item.quantity,
@@ -130,8 +144,8 @@ export function itemKcal(item: FoodItem): number {
 
 /** Weakest link wins: a meal is only as confident as its least certain item. */
 export function aggregateConfidence(items: FoodItem[]): ConfidenceLevel | undefined {
-  if (items.length === 0) return undefined;
-  const levels = items.map((i) => i.confidence).filter(Boolean) as ConfidenceLevel[];
+  if (!Array.isArray(items) || items.length === 0) return undefined;
+  const levels = items.map((i) => i?.confidence).filter(Boolean) as ConfidenceLevel[];
   if (levels.length === 0) return undefined;
   if (levels.includes('low')) return 'low';
   if (levels.includes('medium')) return 'medium';

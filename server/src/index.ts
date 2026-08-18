@@ -61,7 +61,7 @@ async function handleVision(request: Request, env: Env): Promise<Response> {
 
   // 2. Are they allowed another scan? Pro is unlimited; free users are metered
   //    in the database, atomically, before we spend anything.
-  const limit = Number(env.FREE_SCAN_LIMIT ?? '5');
+  const limit = parseLimit(env.FREE_SCAN_LIMIT);
   if (!user.isPro) {
     const quota = await consumeScan(env, token, limit);
     if (!quota.allowed) {
@@ -126,6 +126,15 @@ async function handleVision(request: Request, env: Env): Promise<Response> {
   if (!analysis) return json({ error: 'Could not read that photo' }, 422);
 
   return json(toVisionResponse(analysis));
+}
+
+/**
+ * A misconfigured limit must not silently deny every free user, which is what
+ * `Number('')` or `Number('five')` would do once NaN reached the comparison.
+ */
+function parseLimit(value: string | undefined, fallback = 5): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : fallback;
 }
 
 interface FileLike {

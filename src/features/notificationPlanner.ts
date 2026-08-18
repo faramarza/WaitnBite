@@ -23,7 +23,25 @@ import type { AppState } from '../state/types';
 
 const DRIFT_NOTICE_THRESHOLD_DAYS = 3;
 
+/**
+ * Every function here is a best-effort side effect fired from a UI callback.
+ * Notification APIs reject for entirely ordinary reasons — permission revoked
+ * mid-session, the module missing on a platform, a scheduling limit — and none
+ * of that should surface as an unhandled rejection while someone is logging a
+ * meal. Each entry point therefore swallows its own failures.
+ */
 export async function syncScheduledNotifications(
+  state: AppState,
+  forecast: Forecast | null,
+): Promise<void> {
+  try {
+    await syncScheduledNotificationsUnsafe(state, forecast);
+  } catch (error) {
+    if (__DEV__) console.warn('[notifications] scheduling failed', error);
+  }
+}
+
+async function syncScheduledNotificationsUnsafe(
   state: AppState,
   forecast: Forecast | null,
 ): Promise<void> {
@@ -69,6 +87,14 @@ export async function syncScheduledNotifications(
  * Called after a meal is logged rather than on a timer.
  */
 export async function maybeNotifyNearBudget(consumedKcal: number, targetKcal: number): Promise<void> {
+  try {
+    await notifyNearBudget(consumedKcal, targetKcal);
+  } catch (error) {
+    if (__DEV__) console.warn('[notifications] near-budget nudge failed', error);
+  }
+}
+
+async function notifyNearBudget(consumedKcal: number, targetKcal: number): Promise<void> {
   const state = getState();
   if (!state.settings.notifications.enabled || !state.settings.notifications.nearBudget) return;
 
@@ -81,6 +107,14 @@ export async function maybeNotifyNearBudget(consumedKcal: number, targetKcal: nu
 
 /** Fires at most one projection-drift notice per day. */
 export async function maybeNotifyDrift(forecast: Forecast | null): Promise<void> {
+  try {
+    await notifyDrift(forecast);
+  } catch (error) {
+    if (__DEV__) console.warn('[notifications] drift nudge failed', error);
+  }
+}
+
+async function notifyDrift(forecast: Forecast | null): Promise<void> {
   if (!forecast || forecast.driftDays === null) return;
 
   const state = getState();

@@ -196,13 +196,18 @@ function dedupeById<T extends { id: string }>(records: T[]): T[] {
   return [...new Map(records.map((r) => [r.id, r])).values()];
 }
 
+/**
+ * Server rows are untrusted input, even though it's our own data: a row edited
+ * by hand, written by an older client, or half-migrated must not be able to
+ * crash the app on the next pull.
+ */
 function toMeal(row: MealRow): Meal {
   return {
     id: row.id,
     dayKey: row.day_key,
     slot: row.slot as Meal['slot'],
     name: row.name ?? undefined,
-    items: (row.items as Meal['items']) ?? [],
+    items: Array.isArray(row.items) ? (row.items as Meal['items']) : [],
     loggedAt: row.logged_at,
     photoUri: row.photo_uri ?? undefined,
     note: row.note ?? undefined,
@@ -237,7 +242,7 @@ function toWeightEntry(row: WeightRow): WeightEntry {
   return {
     id: row.id,
     dayKey: row.day_key,
-    weightLb: row.weight_lb,
+    weightLb: Number.isFinite(row.weight_lb) ? row.weight_lb : 0,
     loggedAt: row.logged_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at ?? undefined,
