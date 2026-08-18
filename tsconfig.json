@@ -10,5 +10,7 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  "exclude": ["node_modules"]
+  // `server/` is a Cloudflare Worker with its own runtime types and tsconfig —
+  // compiling it against React Native's lib would mistype FormData, fetch, etc.
+  "exclude": ["node_modules", "server"]
 }

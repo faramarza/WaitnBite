@@ -24,11 +24,18 @@ function meal(dayKey: string, kcal: number): Meal {
     items: [item('Food', kcal)],
     loggedAt: `${dayKey}T12:00:00.000Z`,
     source: 'manual',
+    updatedAt: `${dayKey}T12:00:00.000Z`,
   };
 }
 
 function weighIn(dayKey: string, weightLb: number): WeightEntry {
-  return { id: createId('w'), dayKey, weightLb, loggedAt: `${dayKey}T07:00:00.000Z` };
+  return {
+      id: createId('w'),
+      dayKey,
+      weightLb,
+      loggedAt: `${dayKey}T07:00:00.000Z`,
+      updatedAt: `${dayKey}T07:00:00.000Z`,
+    };
 }
 
 describe('simulate', () => {

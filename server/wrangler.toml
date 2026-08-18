@@ -1,0 +1,12 @@
+name = "waitnbite-vision"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Secrets — set with `wrangler secret put <NAME>`, never committed:
+#   ANTHROPIC_API_KEY      the model key this proxy exists to protect
+#   SUPABASE_SERVICE_KEY   server-only Supabase key
+[vars]
+SUPABASE_URL = "https://YOUR-PROJECT.supabase.co"
+FREE_SCAN_LIMIT = "5"
+ALLOWED_ORIGINS = "*"

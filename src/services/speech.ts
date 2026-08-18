@@ -29,7 +29,7 @@ export class StubSpeechService implements SpeechService {
 export class HttpSpeechService implements SpeechService {
   constructor(
     private readonly endpoint: string,
-    private readonly apiKey?: string,
+    private readonly getToken: () => Promise<string | null>,
     private readonly fallback: SpeechService = new StubSpeechService(),
   ) {}
 
@@ -38,9 +38,10 @@ export class HttpSpeechService implements SpeechService {
       const form = new FormData();
       form.append('audio', { uri, name: 'meal.m4a', type: 'audio/m4a' } as unknown as Blob);
 
-      const response = await fetch(this.endpoint, {
+      const token = await this.getToken();
+      const response = await fetch(`${this.endpoint}/transcribe`, {
         method: 'POST',
-        headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: form,
       });
       if (!response.ok) throw new Error(`Transcription failed: ${response.status}`);

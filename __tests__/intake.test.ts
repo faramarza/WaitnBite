@@ -22,6 +22,7 @@ function meal(dayKey: string, kcal: number): Meal {
     items: [{ id: createId('i'), name: 'Food', kcal, quantity: 1, source: 'manual' }],
     loggedAt: `${dayKey}T12:00:00.000Z`,
     source: 'manual',
+    updatedAt: `${dayKey}T12:00:00.000Z`,
   };
 }
 
@@ -87,7 +88,13 @@ describe('budget tone', () => {
 
 describe('weight trend', () => {
   function weighIn(dayKey: string, weightLb: number): WeightEntry {
-    return { id: createId('w'), dayKey, weightLb, loggedAt: `${dayKey}T07:00:00.000Z` };
+    return {
+      id: createId('w'),
+      dayKey,
+      weightLb,
+      loggedAt: `${dayKey}T07:00:00.000Z`,
+      updatedAt: `${dayKey}T07:00:00.000Z`,
+    };
   }
 
   it('smooths a one-day spike', () => {
@@ -104,8 +111,8 @@ describe('weight trend', () => {
 
   it('keeps one reading per day, latest wins', () => {
     const entries = [
-      { id: 'a', dayKey: TODAY, weightLb: 240, loggedAt: `${TODAY}T07:00:00.000Z` },
-      { id: 'b', dayKey: TODAY, weightLb: 238, loggedAt: `${TODAY}T19:00:00.000Z` },
+      { id: 'a', dayKey: TODAY, weightLb: 240, loggedAt: `${TODAY}T07:00:00.000Z`, updatedAt: `${TODAY}T07:00:00.000Z` },
+      { id: 'b', dayKey: TODAY, weightLb: 238, loggedAt: `${TODAY}T19:00:00.000Z`, updatedAt: `${TODAY}T19:00:00.000Z` },
     ];
     const summary = summarizeWeight(entries, 240, TODAY);
     expect(summary.entryCount).toBe(1);

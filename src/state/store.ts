@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 
+import { purgeTombstones } from '../domain/merge';
 import { INITIAL_STATE, type AppState } from './types';
 
 /**
@@ -14,6 +15,40 @@ import { INITIAL_STATE, type AppState } from './types';
 
 const STORAGE_KEY = 'wnb.state.v1';
 const PERSIST_DEBOUNCE_MS = 300;
+
+/**
+ * Bumped whenever persisted records change shape. v2 added the sync fields
+ * (`updatedAt`, `deletedAt`) to meals and weigh-ins.
+ */
+const SCHEMA_VERSION = 2;
+
+/**
+ * Forward-migrates whatever is on disk.
+ *
+ * Records written before sync existed have no `updatedAt`. Stamping them from
+ * `loggedAt` — the time the user actually recorded them — gives every record a
+ * sensible clock without inventing "everything changed just now", which would
+ * make a first sync push the entire history as fresh edits.
+ */
+function migrate(restored: Partial<PersistedState>): Partial<PersistedState> {
+  if (restored.schemaVersion === SCHEMA_VERSION) {
+    return {
+      ...restored,
+      meals: purgeTombstones(restored.meals ?? []),
+      weights: purgeTombstones(restored.weights ?? []),
+    };
+  }
+
+  const stamp = <T extends { loggedAt?: string; updatedAt?: string }>(record: T): T =>
+    record.updatedAt ? record : { ...record, updatedAt: record.loggedAt ?? new Date(0).toISOString() };
+
+  return {
+    ...restored,
+    schemaVersion: SCHEMA_VERSION,
+    meals: purgeTombstones((restored.meals ?? []).map(stamp)),
+    weights: purgeTombstones((restored.weights ?? []).map(stamp)),
+  };
+}
 
 type Listener = () => void;
 
@@ -70,16 +105,21 @@ class Store {
       if (__DEV__) console.warn('[store] hydrate failed', error);
     }
 
+    const migrated = migrate(restored);
+
     this.set(
       (state) => ({
         ...state,
-        ...restored,
-        settings: { ...state.settings, ...(restored.settings ?? {}) },
-        usage: { ...state.usage, ...(restored.usage ?? {}) },
+        ...migrated,
+        settings: { ...state.settings, ...(migrated.settings ?? {}) },
+        usage: { ...state.usage, ...(migrated.usage ?? {}) },
         hydrated: true,
       }),
       { persist: false },
     );
+
+    // Migrations and tombstone purging both change what's on disk; write once.
+    if (restored.schemaVersion !== SCHEMA_VERSION) void this.persist();
   }
 
   /** Wipes everything — used by Settings → "Start over". */

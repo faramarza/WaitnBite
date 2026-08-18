@@ -157,10 +157,26 @@ interface RemoteVisionItem {
   confidence?: ConfidenceLevel;
 }
 
+/** Raised when the server says the user is out of free scans. */
+export class ScanQuotaExceededError extends Error {
+  constructor(readonly limit: number) {
+    super('Out of free scans this month');
+    this.name = 'ScanQuotaExceededError';
+  }
+}
+
+/**
+ * Talks to our own vision proxy — never to a model vendor directly.
+ *
+ * The model API key lives on the server precisely because anything shipped in
+ * the app bundle can be extracted and spent by someone else. The app sends the
+ * user's own token instead, which is also what lets the server count scans
+ * against the free quota in a way the client can't fake.
+ */
 export class HttpVisionService implements VisionService {
   constructor(
     private readonly endpoint: string,
-    private readonly apiKey?: string,
+    private readonly getToken: () => Promise<string | null>,
     private readonly fallback: VisionService = new OnDeviceStubVisionService(),
   ) {}
 
@@ -171,11 +187,19 @@ export class HttpVisionService implements VisionService {
       form.append('image', { uri, name: 'meal.jpg', type: 'image/jpeg' } as unknown as Blob);
       if (options?.hint) form.append('hint', options.hint);
 
-      const response = await fetch(this.endpoint, {
+      const token = await this.getToken();
+      const response = await fetch(`${this.endpoint}/vision`, {
         method: 'POST',
-        headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: form,
       });
+
+      // A quota rejection is a product decision, not a network failure — it must
+      // reach the paywall rather than silently degrading to a demo estimate.
+      if (response.status === 402 || response.status === 429) {
+        const body = (await response.json().catch(() => ({}))) as { limit?: number };
+        throw new ScanQuotaExceededError(body.limit ?? 0);
+      }
       if (!response.ok) throw new Error(`Vision request failed: ${response.status}`);
 
       const data = (await response.json()) as {
@@ -210,7 +234,8 @@ export class HttpVisionService implements VisionService {
         label: data.label,
         engine: data.engine ?? 'remote-vision',
       };
-    } catch {
+    } catch (error) {
+      if (error instanceof ScanQuotaExceededError) throw error;
       // A failed scan should degrade to something editable, not a dead end.
       return this.fallback.analyzePhoto(uri, options);
     }

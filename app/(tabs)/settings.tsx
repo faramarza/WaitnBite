@@ -17,20 +17,30 @@ import {
   SegmentedControl,
 } from '../../src/components/ui';
 import { ACTIVITY_LEVELS, activityLabel } from '../../src/domain/energy';
-import { formatLongDateWithYear, todayKey } from '../../src/domain/date';
+import { formatClockTime, formatLongDateWithYear, todayKey } from '../../src/domain/date';
 import { formatHeight, formatKcal, formatWeight } from '../../src/domain/units';
 import { syncScheduledNotifications } from '../../src/features/notificationPlanner';
 import { services } from '../../src/services';
 import { LocalSubscriptionService } from '../../src/services/account';
+import { syncNow } from '../../src/features/syncController';
 import {
   resetEverything,
   setEntitlement,
+  setUser,
   updateNotificationPreferences,
   updateProfile,
   updateSettings,
 } from '../../src/state/actions';
 import { useIsPro } from '../../src/state/entitlements';
-import { useDailyTarget, useForecast, usePlan, useProfile, useSettings } from '../../src/state/hooks';
+import {
+  useDailyTarget,
+  useForecast,
+  usePlan,
+  useProfile,
+  useSettings,
+  useSyncStatus,
+  useUser,
+} from '../../src/state/hooks';
 import { getState } from '../../src/state/store';
 import { useTheme } from '../../src/theme';
 
@@ -125,6 +135,12 @@ export default function SettingsScreen() {
             />
           ) : null}
         </Card>
+      </View>
+
+      {/* Account & backup */}
+      <View style={{ marginTop: theme.spacing.lg }}>
+        <SectionHeader title="ACCOUNT" />
+        <AccountCard />
       </View>
 
       {/* Plan */}
@@ -316,5 +332,90 @@ function NotificationToggle({
       subtitle={subtitle}
       right={<Switch value={value} onValueChange={onChange} trackColor={{ true: theme.colors.accent }} />}
     />
+  );
+}
+
+/**
+ * Account and backup.
+ *
+ * Signed out is a legitimate, permanent state — this says what the user is
+ * missing without nagging, and shows plainly that data currently lives only on
+ * this device.
+ */
+function AccountCard() {
+  const theme = useTheme();
+  const router = useRouter();
+  const user = useUser();
+  const sync = useSyncStatus();
+  const signedIn = Boolean(user && !user.isAnonymous);
+
+  const signOut = () => {
+    Alert.alert(
+      'Sign out?',
+      'Your data stays on this device. Sign back in on any phone to restore it.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign out',
+          style: 'destructive',
+          onPress: async () => {
+            await services().auth.signOut();
+            setUser(await services().auth.currentUser());
+          },
+        },
+      ],
+    );
+  };
+
+  if (!signedIn) {
+    return (
+      <Card>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <AppText variant="headline">Not signed in</AppText>
+          <Ionicons name="cloud-offline-outline" size={20} color={theme.colors.textTertiary} />
+        </Row>
+        <AppText variant="callout" tone="secondary" style={{ marginTop: theme.spacing.xs }}>
+          Everything is stored on this device only. If you lose the phone or reinstall the app, your
+          history goes with it.
+        </AppText>
+        <Button
+          title="Save my progress"
+          style={{ marginTop: theme.spacing.md }}
+          onPress={() => router.push('/account/sign-in')}
+        />
+      </Card>
+    );
+  }
+
+  return (
+    <Card padded={false} style={{ paddingHorizontal: theme.spacing.lg }}>
+      <ListRow
+        title={user?.email ?? user?.displayName ?? 'Signed in'}
+        subtitle="Backed up and syncing"
+        icon="cloud-done-outline"
+      />
+      <Divider />
+      <ListRow
+        title="Sync now"
+        value={
+          sync.state === 'syncing'
+            ? 'Syncing…'
+            : sync.state === 'error'
+              ? 'Failed'
+              : sync.lastSyncedAt
+                ? formatClockTime(sync.lastSyncedAt)
+                : 'Never'
+        }
+        icon="sync-outline"
+        onPress={() => void syncNow({ force: true })}
+      />
+      {sync.state === 'error' && sync.error ? (
+        <AppText variant="caption" tone="over" style={{ paddingBottom: theme.spacing.sm }}>
+          {sync.error}
+        </AppText>
+      ) : null}
+      <Divider />
+      <ListRow title="Sign out" icon="log-out-outline" onPress={signOut} />
+    </Card>
   );
 }

@@ -91,10 +91,46 @@ export interface AuthUser {
   isAnonymous: boolean;
 }
 
+export type SignInMethod = 'apple' | 'google' | 'email';
+
 export interface AuthService {
   currentUser(): Promise<AuthUser | null>;
+  /**
+   * A device-local identity so the app is fully usable before anyone signs up.
+   * Data stays on the device until a real account is linked.
+   */
   signInAnonymously(): Promise<AuthUser>;
   signOut(): Promise<void>;
+
+  /** Which sign-in methods this build actually supports. */
+  availableMethods(): SignInMethod[];
+  signInWithApple?(): Promise<AuthUser>;
+  signInWithGoogle?(): Promise<AuthUser>;
+  /** Sends a one-time code / magic link. */
+  requestEmailCode?(email: string): Promise<void>;
+  verifyEmailCode?(email: string, code: string): Promise<AuthUser>;
+
+  /** Bearer token for calling our own backend (the vision proxy). */
+  accessToken?(): Promise<string | null>;
+  /** Fires whenever the signed-in user changes; returns an unsubscribe. */
+  onAuthChange?(listener: (user: AuthUser | null) => void): () => void;
+}
+
+// --- Sync ------------------------------------------------------------------
+
+export interface SyncOutcome {
+  ok: boolean;
+  /** ISO timestamp of the completed sync, used as the next pull cursor. */
+  syncedAt?: string;
+  pulled: number;
+  pushed: number;
+  error?: string;
+}
+
+export interface SyncService {
+  /** True when a backend is configured and someone is signed in. */
+  isAvailable(): Promise<boolean>;
+  sync(): Promise<SyncOutcome>;
 }
 
 // --- Subscriptions ---------------------------------------------------------

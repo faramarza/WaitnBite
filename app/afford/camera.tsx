@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, Card, Row } from '../../src/components/ui';
 import { services } from '../../src/services';
+import { ScanQuotaExceededError } from '../../src/services/vision';
 import { createCandidate, recordUsage } from '../../src/state/actions';
 import { useTheme } from '../../src/theme';
 
@@ -42,8 +43,9 @@ export default function AffordCamera() {
       });
       services().analytics.track('meal_scanned', { source: 'camera' });
       router.replace('/afford/review');
-    } catch {
+    } catch (error) {
       setAnalyzing(false);
+      if (error instanceof ScanQuotaExceededError) router.replace('/paywall');
     }
   };
 

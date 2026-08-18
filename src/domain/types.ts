@@ -47,7 +47,20 @@ export interface FoodItem {
 
 export type MealSlot = 'breakfast' | 'lunch' | 'snack' | 'dinner';
 
-export interface Meal {
+/**
+ * Fields every synced record carries.
+ *
+ * `updatedAt` is the last-write-wins clock: whichever copy of a record has the
+ * later stamp is the one that survives a merge. `deletedAt` makes deletes into
+ * tombstones rather than absences — without one, a record deleted on a phone
+ * would simply be re-created by the next pull from the server.
+ */
+export interface Syncable {
+  updatedAt: string;
+  deletedAt?: string;
+}
+
+export interface Meal extends Syncable {
   id: string;
   dayKey: DayKey;
   slot: MealSlot;
@@ -61,11 +74,20 @@ export interface Meal {
   confidence?: ConfidenceLevel;
 }
 
-export interface WeightEntry {
+export interface WeightEntry extends Syncable {
   id: string;
   dayKey: DayKey;
   weightLb: number;
   loggedAt: string;
+}
+
+/** Tombstones are storage-level records; nothing in the UI should see them. */
+export function isLive<T extends Syncable>(record: T): boolean {
+  return !record.deletedAt;
+}
+
+export function liveOnly<T extends Syncable>(records: T[]): T[] {
+  return records.filter(isLive);
 }
 
 /** A meal being considered but not yet eaten — the heart of "Before I Eat". */

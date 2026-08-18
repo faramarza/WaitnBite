@@ -10,7 +10,8 @@ import {
 } from '../domain/forecast';
 import { consumedOn } from '../domain/intake';
 import { dailyDeficitFor, progressCost, type ProgressCost } from '../domain/progress';
-import type { CandidateMeal, Meal, Profile, WeightEntry } from '../domain/types';
+import { liveOnly, type CandidateMeal, type Meal, type Profile, type WeightEntry } from '../domain/types';
+import type { AuthUser } from '../services/types';
 import { useAppState } from './store';
 import type { AppState } from './types';
 
@@ -33,12 +34,18 @@ export function useDailyTarget(): number {
   return useAppState((state) => state.dailyTargetKcal ?? state.plan?.recommended.dailyKcal ?? 2000);
 }
 
+/**
+ * Live meals only. Tombstones exist so deletes can sync; nothing above this
+ * line — UI or forecast — should ever see one.
+ */
 export function useMeals(): Meal[] {
-  return useAppState((state) => state.meals, Object.is);
+  const all = useAppState((state) => state.meals, Object.is);
+  return useMemo(() => liveOnly(all), [all]);
 }
 
 export function useWeights(): WeightEntry[] {
-  return useAppState((state) => state.weights, Object.is);
+  const all = useAppState((state) => state.weights, Object.is);
+  return useMemo(() => liveOnly(all), [all]);
 }
 
 export function useCandidate(): CandidateMeal | null {
@@ -152,4 +159,20 @@ export function useHydrated(): boolean {
 
 export function useSettings(): AppState['settings'] {
   return useAppState((state) => state.settings, Object.is);
+}
+
+export function useUser(): AuthUser | null {
+  return useAppState((state) => state.user, Object.is);
+}
+
+export function useSyncStatus(): {
+  state: AppState['syncState'];
+  lastSyncedAt: string | null;
+  error: string | null;
+} {
+  return useAppState((state) => ({
+    state: state.syncState,
+    lastSyncedAt: state.lastSyncedAt,
+    error: state.syncError,
+  }));
 }

@@ -7,7 +7,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { services } from '../src/services';
-import { setEntitlement } from '../src/state/actions';
+import { RevenueCatSubscriptionService } from '../src/services/purchases';
+import { startSyncController } from '../src/features/syncController';
+import { setEntitlement, setUser } from '../src/state/actions';
 import { useHydrated, useSettings } from '../src/state/hooks';
 import { store } from '../src/state/store';
 import { ThemeProvider, useTheme } from '../src/theme';
@@ -45,6 +47,7 @@ function RootNavigator() {
         <Stack.Screen name="log" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="meal/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="goal" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="account" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="forecast" />
       </Stack>
     </>
@@ -66,22 +69,46 @@ export default function RootLayout() {
   useEffect(() => {
     let cancelled = false;
 
+    let stopSync: (() => void) | undefined;
+    let stopAuthListener: (() => void) | undefined;
+
     async function bootstrap() {
       await store.hydrate();
       if (cancelled) return;
 
-      const { auth, subscriptions, analytics } = services();
+      const { auth, subscriptions, analytics, sync } = services();
+
+      // Falls back to a device identity when nobody has signed in — the app is
+      // fully usable without an account.
       const user = await auth.signInAnonymously();
-      analytics.identify(user.id);
+      if (cancelled) return;
+      setUser(user);
+      analytics.identify(user.id, { anonymous: user.isAnonymous });
 
       // Billing is the source of truth for entitlement; state only mirrors it.
+      // Tying purchases to the account is what lets Pro follow the person.
+      if (!user.isAnonymous && subscriptions instanceof RevenueCatSubscriptionService) {
+        await subscriptions.identify(user.id);
+      }
       const status = await subscriptions.getStatus();
       if (!cancelled) setEntitlement(status.entitlement);
+
+      if (cancelled) return;
+      if (await sync.isAvailable()) stopSync = startSyncController();
+
+      stopAuthListener = auth.onAuthChange?.((next) => {
+        setUser(next);
+        // Signing in or out changes whose data we're syncing; restart cleanly.
+        stopSync?.();
+        stopSync = next && !next.isAnonymous ? startSyncController() : undefined;
+      });
     }
 
     void bootstrap();
     return () => {
       cancelled = true;
+      stopSync?.();
+      stopAuthListener?.();
     };
   }, []);
 

@@ -15,7 +15,8 @@
         "NSCameraUsageDescription": "Wait 'n Bite uses the camera so you can photograph a meal and see what it does to your goal before you eat it.",
         "NSPhotoLibraryUsageDescription": "Wait 'n Bite reads photos you pick so it can estimate what is on the plate.",
         "NSMicrophoneUsageDescription": "Wait 'n Bite uses the microphone so you can describe a meal out loud instead of typing it."
-      }
+      },
+      "usesAppleSignIn": true
     },
     "android": {
       "package": "com.waitnbite.app",
@@ -41,7 +42,9 @@
           "image": "./assets/splash-icon.png",
           "resizeMode": "contain",
           "backgroundColor": "#0E1116",
-          "dark": { "backgroundColor": "#0B0E13" }
+          "dark": {
+            "backgroundColor": "#0B0E13"
+          }
         }
       ],
       [
@@ -62,6 +65,7 @@
           "microphonePermission": "Wait 'n Bite uses the microphone so you can describe a meal out loud instead of typing it."
         }
       ],
+      "expo-apple-authentication",
       "expo-notifications",
       "expo-web-browser"
     ],
@@ -70,9 +74,17 @@
     },
     "extra": {
       "waitnbite": {
-        "nutritionApiBaseUrl": null,
+        "_comment": "Leave a value null and that capability falls back to the bundled offline implementation. Nothing here is required to run the app.",
+        "supabaseUrl": null,
+        "supabaseAnonKey": null,
         "visionApiBaseUrl": null,
+        "speechApiBaseUrl": null,
+        "nutritionApiBaseUrl": null,
+        "nutritionApiKey": null,
         "barcodeApiBaseUrl": null,
+        "revenueCatIosKey": null,
+        "revenueCatAndroidKey": null,
+        "analyticsEndpoint": null,
         "analyticsWriteKey": null
       }
     }

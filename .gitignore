@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Vision proxy (separate project with its own deps)
+server/node_modules/
+server/.wrangler/
+server/.dev.vars

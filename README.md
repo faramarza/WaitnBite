@@ -22,7 +22,7 @@ npm install
 npm start          # then press i / a, or scan the QR code with Expo Go
 npm run web        # runs in a browser
 
-npm test           # domain-logic test suite (69 tests)
+npm test           # domain-logic test suite (91 tests)
 npm run typecheck  # tsc --noEmit
 ```
 
@@ -233,7 +233,9 @@ src/
   components/              design-system UI kit
   theme/                   tokens, light/dark palettes
   data/foods.ts            offline food reference (~90 foods)
-__tests__/                 69 domain tests
+supabase/schema.sql        tables, RLS policies, scan-quota function
+server/                    vision proxy (Cloudflare Worker) — the only server
+__tests__/                 91 tests
 ```
 
 The domain layer has no React and no React Native imports, which is why the
@@ -253,13 +255,89 @@ fully demonstrable without keys.
 | AI vision | `VisionService` | Deterministic on-device stub | `HttpVisionService` → hosted multimodal model or food-recognition vendor |
 | Barcode | `BarcodeService` | Offline sample table | `OpenFoodFactsBarcodeService` (live, no key needed) |
 | Speech-to-text | `SpeechService` | Stub transcript | `HttpSpeechService` → any STT endpoint |
-| Auth | `AuthService` | Anonymous device identity | Firebase / Supabase / Auth0 / Sign in with Apple |
-| Subscriptions | `SubscriptionService` | On-device entitlement | RevenueCat / StoreKit / Play Billing |
+| Auth | `AuthService` | Anonymous device identity | `SupabaseAuthService` — Apple, Google, email code |
+| Sync | `SyncService` | Unavailable (local only) | `SupabaseSyncService` — last-write-wins over meals, weights, profile |
+| Subscriptions | `SubscriptionService` | On-device entitlement | `RevenueCatSubscriptionService` — real receipts and restore |
 | Analytics | `AnalyticsService` | Console sink | `HttpAnalyticsService` (Segment-shaped batching) |
 | Push & local notifications | `NotificationService` | `expo-notifications` | Same interface for remote push |
 
 Remote implementations fall back to the offline one on failure — a dropped
 network degrades the estimate, it doesn't block logging.
+
+---
+
+## Backends: what needs a server, and what doesn't
+
+Wait 'n Bite runs with **zero configuration** — no account, no server, no keys.
+Every backend below is optional and additive; each key you set in
+`app.json → expo.extra.waitnbite` lights up one capability, and anything left
+unset falls back to the bundled offline implementation.
+
+| Capability | Needs a server? | Provider |
+|---|---|---|
+| Forecasting, logging, timeline, weight trend | **No** — on device | — |
+| Barcode scanning | **No** — public, keyless | Open Food Facts |
+| Local notifications | **No** | `expo-notifications` |
+| Accounts, backup, multi-device sync | Managed, none of your own | Supabase |
+| Subscriptions | Managed, none of your own | RevenueCat |
+| **AI photo analysis** | **Yes — unavoidably** | `server/` (Cloudflare Worker) |
+
+The vision proxy is the one thing you cannot skip if you want real photo
+scanning. A model API key shipped inside the app can be extracted from the
+bundle and spent by someone else; there is no client-side fix. See
+`server/README.md`.
+
+### Setup
+
+```bash
+# 1. Accounts + sync
+#    Create a Supabase project, run supabase/schema.sql, then set:
+#      supabaseUrl, supabaseAnonKey
+
+# 2. Subscriptions
+#    Create a RevenueCat project with a "pro" entitlement, then set:
+#      revenueCatIosKey, revenueCatAndroidKey
+
+# 3. AI photo analysis
+cd server && npm install
+npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put SUPABASE_SERVICE_KEY
+npx wrangler deploy
+#    then set: visionApiBaseUrl
+```
+
+> **A trap worth knowing.** Do not leave a config key as `null` and assume the
+> code sees `null` — Expo serialises it into the bundle as `{}`, which is
+> truthy. `src/services/config.ts` treats only non-empty strings as configured,
+> for exactly this reason; there's a regression test pinning it.
+
+### Accounts are optional on purpose
+
+Signing in is never forced at onboarding. The app works forever without an
+account, and the prompt to create one appears where the value is obvious —
+Settings, and the moment someone would lose data. Signing in *adopts* whatever
+is on the device; nothing is wiped and nothing uploads until sync runs.
+
+### How sync works
+
+Offline-first, last-write-wins (`src/domain/merge.ts`):
+
+- Every meal and weigh-in carries `updatedAt`. The later stamp wins.
+- Deletes are **tombstones**, not absences — otherwise a record deleted on one
+  phone would be recreated by the next pull. They're purged after 60 days.
+- Ties break toward the remote copy so every device converges on the same
+  answer instead of each keeping its own.
+- The merge is idempotent, so an interrupted sync is simply retried.
+- Syncs run on launch, on foreground, and debounced after edits — never two at
+  once.
+- **Photos stay on the device.** Only numbers are backed up.
+- **Settings are not synced** — appearance and notification times belong to a
+  device, not a person.
+
+Security is row-level: the anon key that ships in the app grants nothing, and
+every policy in `supabase/schema.sql` is keyed to `auth.uid()`. The free-scan
+quota lives in Postgres behind a security-definer function, because a counter
+the client owns is a counter the client can reset.
 
 ---
 
@@ -287,8 +365,8 @@ Locks explain what they unlock rather than just blocking.
 npm test
 ```
 
-69 tests over the domain layer — the part that makes claims about people's
-bodies:
+91 tests over the domain layer and the config reader — the parts that make
+claims about people's bodies, and the part that decides which backends are live:
 
 - Mifflin–St Jeor against a hand-computed case; activity scaling
 - Safety rails: aggressive timelines are refused, floors respected, deficits
@@ -304,6 +382,9 @@ bodies:
 - Text parsing: quantities, fractions, size words, unit-vs-name disambiguation
 - Progress cost: pounds forgone, share of a day's deficit, deficit recomputed
   from current weight, and copy that never claims weight was gained
+- Sync merge: last-write-wins, tie-breaking toward remote so devices converge,
+  deletes that survive a stale remote copy, idempotency, tombstone retention
+- Config reading: the `null`-becomes-`{}` trap that crashed the app on boot
 
 ---
 

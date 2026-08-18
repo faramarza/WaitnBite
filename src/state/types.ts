@@ -1,7 +1,7 @@
 import type { DayKey } from '../domain/date';
 import type { Plan } from '../domain/safety';
 import type { CandidateMeal, Meal, Profile, WeightEntry } from '../domain/types';
-import type { Entitlement } from '../services/types';
+import type { AuthUser, Entitlement } from '../services/types';
 
 export interface NotificationPreferences {
   enabled: boolean;
@@ -30,6 +30,8 @@ export interface UsageCounters {
 
 export interface AppState {
   hydrated: boolean;
+  /** Persisted-record shape version; see `migrate` in store.ts. */
+  schemaVersion?: number;
   onboardedAt: string | null;
   profile: Profile | null;
   plan: Plan | null;
@@ -42,6 +44,12 @@ export interface AppState {
   settings: Settings;
   entitlement: Entitlement;
   usage: UsageCounters;
+  /** Signed-in account, or an anonymous device identity, or nothing yet. */
+  user: AuthUser | null;
+  /** ISO timestamp of the last successful sync; the pull cursor. */
+  lastSyncedAt: string | null;
+  syncState: 'idle' | 'syncing' | 'error';
+  syncError: string | null;
   /** Day keys we've already fired a "projection moved" nudge for. */
   lastDriftNoticeDay: DayKey | null;
 }
@@ -65,6 +73,7 @@ export function emptyUsage(periodKey: string): UsageCounters {
 
 export const INITIAL_STATE: AppState = {
   hydrated: false,
+  schemaVersion: 2,
   onboardedAt: null,
   profile: null,
   plan: null,
@@ -75,5 +84,9 @@ export const INITIAL_STATE: AppState = {
   settings: DEFAULT_SETTINGS,
   entitlement: 'free',
   usage: emptyUsage(''),
+  user: null,
+  lastSyncedAt: null,
+  syncState: 'idle',
+  syncError: null,
   lastDriftNoticeDay: null,
 };

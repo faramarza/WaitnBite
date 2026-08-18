@@ -5,6 +5,7 @@ import type {
   AnalyticsService,
   AuthService,
   AuthUser,
+  SignInMethod,
   SubscriptionProduct,
   SubscriptionService,
   SubscriptionStatus,
@@ -24,6 +25,11 @@ const AUTH_KEY = 'wnb.auth.user';
 const SUBSCRIPTION_KEY = 'wnb.subscription.status';
 
 export class LocalAuthService implements AuthService {
+  /** No backend, so no real sign-in is on offer — only the device identity. */
+  availableMethods(): SignInMethod[] {
+    return [];
+  }
+
   async currentUser(): Promise<AuthUser | null> {
     const raw = await AsyncStorage.getItem(AUTH_KEY);
     return raw ? (JSON.parse(raw) as AuthUser) : null;

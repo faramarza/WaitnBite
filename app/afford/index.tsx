@@ -9,6 +9,7 @@ import { ScanQuotaNote } from '../../src/components/ProLock';
 import { Screen } from '../../src/components/Screen';
 import { AppText, Card, IconCircle, ProBadge, Row } from '../../src/components/ui';
 import { services } from '../../src/services';
+import { ScanQuotaExceededError } from '../../src/services/vision';
 import { createCandidate, recordUsage } from '../../src/state/actions';
 import { checkFeature, type Feature } from '../../src/state/entitlements';
 import { getState } from '../../src/state/store';
@@ -67,8 +68,10 @@ export default function AffordEntry() {
       });
       services().analytics.track('meal_scanned', { source: 'library' });
       router.push('/afford/review');
-    } catch {
-      Alert.alert('Couldn’t read that photo', 'Try another shot, or describe the meal instead.');
+    } catch (error) {
+      // Running out of free scans is a paywall moment, not an error dialog.
+      if (error instanceof ScanQuotaExceededError) router.push('/paywall');
+      else Alert.alert('Couldn’t read that photo', 'Try another shot, or describe the meal instead.');
     } finally {
       setBusy(false);
     }

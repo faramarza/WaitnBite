@@ -11,9 +11,9 @@ import type {
 import { aggregateConfidence } from '../domain/types';
 import { createId } from '../lib/id';
 import { services } from '../services';
-import type { Entitlement } from '../services/types';
+import type { AuthUser, Entitlement } from '../services/types';
 import { getState, store } from './store';
-import { emptyUsage, type NotificationPreferences, type Settings } from './types';
+import { emptyUsage, type AppState, type NotificationPreferences, type Settings } from './types';
 
 /**
  * All state mutations live here.
@@ -69,11 +69,13 @@ export function completeOnboarding(draft: OnboardingDraft, today: DayKey = today
     heightUnit: draft.heightUnit,
   };
 
+  const stampedAt = new Date().toISOString();
   const firstWeighIn: WeightEntry = {
     id: createId('weight'),
     dayKey: today,
     weightLb: draft.currentWeightLb,
-    loggedAt: new Date().toISOString(),
+    loggedAt: stampedAt,
+    updatedAt: stampedAt,
   };
 
   store.set((state) => ({
@@ -139,17 +141,19 @@ export function logMeal(input: {
   source: Meal['source'];
   dayKey?: DayKey;
 }): Meal {
+  const now = new Date().toISOString();
   const meal: Meal = {
     id: createId('meal'),
     dayKey: input.dayKey ?? todayKey(),
     slot: input.slot,
     name: input.name,
     items: input.items,
-    loggedAt: new Date().toISOString(),
+    loggedAt: now,
     photoUri: input.photoUri,
     note: input.note,
     source: input.source,
     confidence: aggregateConfidence(input.items),
+    updatedAt: now,
   };
 
   store.set((state) => ({ ...state, meals: [...state.meals, meal], candidate: null }));
@@ -170,6 +174,7 @@ export function updateMeal(mealId: string, patch: Partial<Omit<Meal, 'id'>>): vo
             ...meal,
             ...patch,
             confidence: patch.items ? aggregateConfidence(patch.items) : meal.confidence,
+            updatedAt: new Date().toISOString(),
           }
         : meal,
     ),
@@ -187,25 +192,37 @@ export function updateMealItem(mealId: string, itemId: string, patch: Partial<Fo
             items: meal.items.map((item) =>
               item.id === itemId ? { ...item, ...patch, corrected: true } : item,
             ),
+            updatedAt: new Date().toISOString(),
           },
     ),
   }));
 }
 
 export function removeMealItem(mealId: string, itemId: string): void {
+  const now = new Date().toISOString();
   store.set((state) => ({
     ...state,
-    meals: state.meals
-      .map((meal) =>
-        meal.id !== mealId ? meal : { ...meal, items: meal.items.filter((i) => i.id !== itemId) },
-      )
-      // A meal with nothing left in it is just noise on the timeline.
-      .filter((meal) => meal.items.length > 0),
+    meals: state.meals.map((meal) => {
+      if (meal.id !== mealId) return meal;
+      const items = meal.items.filter((i) => i.id !== itemId);
+      // A meal with nothing left in it is just noise on the timeline — but it
+      // still becomes a tombstone rather than vanishing, so the delete syncs.
+      return items.length === 0
+        ? { ...meal, items, updatedAt: now, deletedAt: now }
+        : { ...meal, items, updatedAt: now };
+    }),
   }));
 }
 
+/** Soft delete: a tombstone so the removal reaches other devices. */
 export function deleteMeal(mealId: string): void {
-  store.set((state) => ({ ...state, meals: state.meals.filter((meal) => meal.id !== mealId) }));
+  const now = new Date().toISOString();
+  store.set((state) => ({
+    ...state,
+    meals: state.meals.map((meal) =>
+      meal.id === mealId ? { ...meal, updatedAt: now, deletedAt: now } : meal,
+    ),
+  }));
   services().analytics.track('meal_deleted');
 }
 
@@ -305,23 +322,37 @@ export function suggestSlot(now: Date = new Date()): MealSlot {
 // --- Weight -----------------------------------------------------------------
 
 export function logWeight(weightLb: number, dayKey: DayKey = todayKey()): WeightEntry {
+  const now = new Date().toISOString();
   const entry: WeightEntry = {
     id: createId('weight'),
     dayKey,
     weightLb,
-    loggedAt: new Date().toISOString(),
+    loggedAt: now,
+    updatedAt: now,
   };
   store.set((state) => ({
     ...state,
-    // One reading per day: a re-weigh replaces the earlier one.
-    weights: [...state.weights.filter((w) => w.dayKey !== dayKey), entry],
+    // One reading per day: a re-weigh tombstones the earlier one so the
+    // replacement propagates instead of both copies surviving a merge.
+    weights: [
+      ...state.weights.map((w) =>
+        w.dayKey === dayKey && !w.deletedAt ? { ...w, updatedAt: now, deletedAt: now } : w,
+      ),
+      entry,
+    ],
   }));
   services().analytics.track('weight_logged');
   return entry;
 }
 
 export function deleteWeight(id: string): void {
-  store.set((state) => ({ ...state, weights: state.weights.filter((w) => w.id !== id) }));
+  const now = new Date().toISOString();
+  store.set((state) => ({
+    ...state,
+    weights: state.weights.map((w) =>
+      w.id === id ? { ...w, updatedAt: now, deletedAt: now } : w,
+    ),
+  }));
 }
 
 // --- Settings, entitlement, usage -------------------------------------------
@@ -350,6 +381,64 @@ export function recordUsage(feature: MeteredFeature, today: DayKey = todayKey())
     const key = periodKey(today);
     const usage = state.usage.periodKey === key ? state.usage : emptyUsage(key);
     return { ...state, usage: { ...usage, [feature]: usage[feature] + 1 } };
+  });
+}
+
+// --- Account & sync ---------------------------------------------------------
+
+export function setUser(user: AuthUser | null): void {
+  store.set((state) => ({ ...state, user }));
+  if (user) services().analytics.identify(user.id, { anonymous: user.isAnonymous });
+}
+
+export function setSyncState(
+  syncState: AppState['syncState'],
+  patch?: { lastSyncedAt?: string; syncError?: string | null },
+): void {
+  store.set((state) => ({
+    ...state,
+    syncState,
+    lastSyncedAt: patch?.lastSyncedAt ?? state.lastSyncedAt,
+    syncError: patch?.syncError !== undefined ? patch.syncError : state.syncError,
+  }));
+}
+
+/** Replaces local records with the merged set after a sync. */
+export function applyMergedRecords(input: { meals?: Meal[]; weights?: WeightEntry[] }): void {
+  store.set((state) => ({
+    ...state,
+    meals: input.meals ?? state.meals,
+    weights: input.weights ?? state.weights,
+  }));
+}
+
+/**
+ * Adopts a profile pulled from the server.
+ *
+ * Only used when the device has no profile of its own — signing in on a fresh
+ * phone. A device that has already been set up keeps what it has; the user's
+ * current plan should never be silently swapped underneath them.
+ */
+export function adoptRemoteProfile(profile: Profile, dailyTargetKcal: number | null): void {
+  store.set((state) => {
+    if (state.profile) return state;
+    const plan = buildPlan({
+      sex: profile.sex,
+      age: profile.age,
+      heightCm: profile.heightCm,
+      currentWeightLb: profile.startWeightLb,
+      goalWeightLb: profile.goalWeightLb,
+      desiredGoalDate: profile.desiredGoalDate,
+      activity: profile.activity,
+      today: todayKey(),
+    });
+    return {
+      ...state,
+      profile,
+      plan,
+      dailyTargetKcal: dailyTargetKcal ?? plan.recommended.dailyKcal,
+      onboardedAt: state.onboardedAt ?? new Date().toISOString(),
+    };
   });
 }
 
